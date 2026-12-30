@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#17251f">
+<title>Kingdom Survival - Prototype 0.1</title>
+<style>
+:root{--gold:#f2c66d;--panel:rgba(21,34,29,.94);--line:rgba(255,232,184,.22);--cream:#f7ebd0}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#17251f;color:var(--cream);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;touch-action:none}
+#game{position:absolute;inset:0;width:100%;height:100%;display:block}
+.top{position:absolute;top:env(safe-area-inset-top,10px);left:10px;right:10px;display:flex;gap:6px;justify-content:space-between;pointer-events:none}
+.resource{background:rgba(20,34,29,.9);border:1px solid var(--line);border-radius:12px;padding:7px 9px;min-width:0;flex:1;text-align:center;box-shadow:0 4px 16px #0005}
+.resource b{display:block;font-size:14px;color:#fff4d7;font-variant-numeric:tabular-nums}
+.resource small{font-size:10px;color:#d6c7a7}
+.brand{position:absolute;top:calc(env(safe-area-inset-top,10px) + 61px);left:14px;font-size:11px;letter-spacing:2px;color:#f5d78f;text-shadow:0 2px 5px #000}
+.hint{position:absolute;top:calc(env(safe-area-inset-top,10px) + 82px);left:14px;color:#f7ebd0aa;font-size:11px;text-shadow:0 1px 4px #000;pointer-events:none}
+.bottom{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,8px) + 10px);display:flex;gap:8px}
+.action{flex:1;border:1px solid var(--line);background:var(--panel);color:var(--cream);border-radius:14px;padding:12px 7px;font-size:12px;font-weight:700;box-shadow:0 5px 16px #0005}
+.action:active,.primary:active{transform:scale(.97)}
+.panel{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,8px) + 66px);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:15px;box-shadow:0 10px 30px #0008;display:none;backdrop-filter:blur(12px)}
+.panel.show{display:block}
+.panel h2{margin:0 0 5px;font-size:18px;color:#ffe2a0}
+.panel p{margin:0 0 12px;color:#d8cfba;font-size:12px;line-height:1.5}
+.panelrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.primary{border:0;border-radius:12px;background:linear-gradient(180deg,#e9bd66,#b77b34);color:#2b2114;padding:11px 15px;font-weight:800;font-size:13px;white-space:nowrap}
+.secondary{border:1px solid var(--line);border-radius:12px;background:#ffffff10;color:var(--cream);padding:10px 12px;font-weight:700}
+#toast{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#17251fee;border:1px solid var(--line);padding:11px 16px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}
+#reset{position:absolute;right:14px;top:calc(env(safe-area-inset-top,10px) + 80px);background:#17251f99;color:#fff0cf;border:1px solid #ffffff30;border-radius:9px;padding:6px 9px;font-size:10px}
+@media(min-width:700px){.top{left:20%;right:20%}.bottom{left:25%;right:25%}.panel{left:30%;right:30%}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="top">
+  <div class="resource"><b id="food">240</b><small>🌾 식량</small></div>
+  <div class="resource"><b id="wood">180</b><small>🪵 목재</small></div>
+  <div class="resource"><b id="stone">120</b><small>🪨 석재</small></div>
+  <div class="resource"><b id="gold">350</b><small>🪙 금화</small></div>
+</div>
+<div class="brand">KINGDOM SURVIVAL</div>
+<div class="hint">화면을 드래그해 왕국을 둘러보고 건물을 눌러보세요</div>
+<button id="reset">초기화 ↺</button>
+<div class="panel" id="buildingPanel">
+  <div class="panelrow">
+    <div><h2 id="buildingName">성</h2><p id="buildingDesc">왕국의 중심 건물</p></div>
+    <button class="secondary" id="closePanel">닫기</button>
+  </div>
+  <div class="panelrow">
+    <div><div id="levelText" style="font-size:12px;color:#f5d78f;font-weight:700">레벨 1</div><div id="costText" style="font-size:11px;color:#c9bea7;margin-top:4px">업그레이드 비용</div></div>
+    <button class="primary" id="upgrade">업그레이드</button>
+  </div>
+</div>
+<div class="bottom">
+  <button class="action" id="collect">✨ 자원 수집</button>
+  <button class="action" id="quests">📜 왕국 임무</button>
+  <button class="action" id="save">💾 저장</button>
+</div>
+<div id="toast"></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'), gl=canvas.getContext('webgl',{antialias:true,alpha:false});
+if(!gl){document.getElementById('toast').textContent='이 브라우저는 WebGL을 지원하지 않습니다.';document.getElementById('toast').classList.add('on');return;}
+const vs=`attribute vec3 p; attribute vec3 c; uniform mat4 mvp; varying vec3 v; void main(){gl_Position=mvp*vec4(p,1.0);v=c;}`;
+const fs=`precision mediump float; varying vec3 v; void main(){gl_FragColor=vec4(v,1.0);}`;
+function shader(type,src){let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s}
+const prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,vs));gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);gl.useProgram(prog);
+const locP=gl.getAttribLocation(prog,'p'),locC=gl.getAttribLocation(prog,'c'),locM=gl.getUniformLocation(prog,'mvp');
+let verts=[];
+function tri(a,b,c,col){for(const v of [a,b,c])verts.push(...v,...col)}
+function quad(a,b,c,d,col){tri(a,b,c,col);tri(a,c,d,col)}
+function box(x,y,z,w,h,d,col){
+ const x0=x-w/2,x1=x+w/2,y0=y,y1=y+h,z0=z-d/2,z1=z+d/2;
+ const shade=(k)=>col.map(v=>Math.min(1,v*k));
+ quad([x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],shade(.78));
+ quad([x1,y0,z0],[x1,y0,z1],[x1,y1,z1],[x1,y1,z0],shade(.95));
+ quad([x1,y0,z1],[x0,y0,z1],[x0,y1,z1],[x1,y1,z1],shade(.68));
+ quad([x0,y0,z1],[x0,y0,z0],[x0,y1,z0],[x0,y1,z1],shade(.82));
+ quad([x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1],shade(1.15));
+}
+function roof(x,y,z,w,h,d,col){
+ const a=[x-w/2,y,z-d/2],b=[x+w/2,y,z-d/2],c=[x+w/2,y,z+d/2],e=[x-w/2,y,z+d/2],top=[x,y+h,z];
+ tri(a,b,top,col.map(v=>Math.min(1,v*1.1)));tri(b,c,top,col);tri(c,e,top,col.map(v=>v*.78));tri(e,a,top,col.map(v=>v*.9));
+}
+function cylinder(x,y,z,r,h,col,n=8){
+ for(let i=0;i<n;i++){let a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n;
+ let p1=[x+Math.cos(a)*r,y,z+Math.sin(a)*r],p2=[x+Math.cos(b)*r,y,z+Math.sin(b)*r],q1=[p1[0],y+h,p1[2]],q2=[p2[0],y+h,p2[2]];
+ quad(p1,p2,q2,q1,col);tri([x,y+h,z],q1,q2,col.map(v=>Math.min(1,v*1.15)));
+ }
+}
+function tree(x,z,s=1){cylinder(x,0,z,.12*s,.65*s,[.35,.2,.1]);cylinder(x,.4*s,z,.48*s,.85*s,[.16,.39,.22],7)}
+function makeWorld(){
+ verts=[];
+ // terrain tiles
+ for(let x=-6;x<7;x++)for(let z=-6;z<7;z++){
+  let col=((x+z)%2===0)?[.27,.43,.27]:[.3,.46,.29];
+  quad([x,0,z],[x+1,0,z],[x+1,0,z+1],[x,0,z+1],col);
+ }
+ // paths
+ for(let i=-5;i<=5;i++){quad([i-.25,.012,-.25],[i+.25,.012,-.25],[i+.25,.012,.25],[i-.25,.012,.25],[.56,.45,.31]);quad([-.25,.013,i-.25],[.25,.013,i-.25],[.25,.013,i+.25],[-.25,.013,i+.25],[.56,.45,.31]);}
+ // castle keep
+ box(0,0,0,2.0,1.45,1.8,[.62,.59,.5]);roof(0,1.45,0,2.2,.85,2,[.56,.22,.18]);
+ box(-.72,0,-.62,.48,2.0,.48,[.7,.65,.53]);roof(-.72,2,-.62,.62,.75,.62,[.46,.18,.15]);
+ box(.72,0,-.62,.48,2.0,.48,[.7,.65,.53]);roof(.72,2,-.62,.62,.75,.62,[.46,.18,.15]);
+ box(-.72,0,.62,.48,2.0,.48,[.7,.65,.53]);roof(-.72,2,.62,.62,.75,.62,[.46,.18,.15]);
+ box(.72,0,.62,.48,2.0,.48,[.7,.65,.53]);roof(.72,2,.62,.62,.75,.62,[.46,.18,.15]);
+ // buildings
+ const b=state.buildings;
+ const defs=[
+  {id:'farm',x:-3,z:-2,w:1.4,d:1.25,h:.55,col:[.68,.55,.32],roof:[.69,.36,.17]},
+  {id:'lumber',x:3,z:-2,w:1.35,d:1.2,h:.65,col:[.49,.32,.2],roof:[.38,.22,.13]},
+  {id:'quarry',x:-3,z:2,w:1.4,d:1.2,h:.7,col:[.49,.5,.48],roof:[.35,.37,.36]},
+  {id:'barracks',x:3,z:2,w:1.5,d:1.3,h:.8,col:[.58,.42,.3],roof:[.55,.23,.17]}
+ ];
+ for(const d of defs){
+  let lv=b[d.id]||1;box(d.x,0,d.z,d.w,d.h+(lv-1)*.12,d.d,d.col);roof(d.x,d.h+(lv-1)*.12,d.z,d.w*1.12,.55,d.d*1.12,d.roof);
+  box(d.x,0,d.z+d.d*.51,.3,.45,.08,[.24,.16,.1]);
+  // level marker pole
+  cylinder(d.x+d.w*.48,.0,d.z-d.d*.42,.045,.55,[.78,.65,.28],6);
+ }
+ // scatter trees and rocks
+ [[-5,-4],[-4,-5],[5,-4],[4,-5],[-5,4],[5,4],[-4,5],[4,5]].forEach(p=>tree(p[0],p[1],.9));
+ [[-5,0],[5,0],[0,-5],[0,5]].forEach(p=>cylinder(p[0],0,p[1],.34,.45,[.48,.5,.48],6));
+}
+const state={res:{food:240,wood:180,stone:120,gold:350},buildings:{farm:1,lumber:1,quarry:1,barracks:1,castle:1},selected:null};
+function load(){try{let s=JSON.parse(localStorage.getItem('kingdomPrototype'));if(s){state.res=s.res||state.res;state.buildings=s.buildings||state.buildings;}}catch(e){}}
+function save(silent=false){localStorage.setItem('kingdomPrototype',JSON.stringify({res:state.res,buildings:state.buildings}));if(!silent)toast('왕국 진행 상황을 저장했어요.');}
+load();
+const names={castle:'왕성',farm:'농장',lumber:'목재소',quarry:'채석장',barracks:'병영'};
+const desc={castle:'왕국의 중심지입니다. 왕성의 레벨은 왕국의 성장 단계를 나타냅니다.',farm:'식량을 생산하는 건물입니다. 업그레이드하면 수집량이 늘어납니다.',lumber:'건설에 필요한 목재를 생산합니다.',quarry:'건물 강화에 필요한 석재를 생산합니다.',barracks:'왕국의 병력을 훈련하는 시설입니다.'};
+const positions={castle:[0,0],farm:[-3,-2],lumber:[3,-2],quarry:[-3,2],barracks:[3,2]};
+function updateUI(){for(let k in state.res)document.getElementById(k).textContent=Math.floor(state.res[k]);}
+updateUI();
+let yaw=.72,pitch=.58,zoom=1.0,panX=0,panY=0;
+function perspective(fov,aspect,near,far){let f=1/Math.tan(fov/2),nf=1/(near-far);return [f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0]}
+function lookAt(eye,center,up){let z=norm(sub(eye,center)),x=norm(cross(up,z)),y=cross(z,x);return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]}
+function sub(a,b){return a.map((v,i)=>v-b[i])}function dot(a,b){return a.reduce((s,v,i)=>s+v*b[i],0)}function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}function norm(a){let l=Math.hypot(...a)||1;return a.map(v=>v/l)}
+function mul(a,b){let o=new Array(16);for(let r=0;r<4;r++)for(let c=0;c<4;c++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o}
+const worldBuffer=gl.createBuffer();
+function uploadWorld(){gl.bindBuffer(gl.ARRAY_BUFFER,worldBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.STATIC_DRAW);}
+function draw(){
+ const dpr=Math.min(devicePixelRatio||1,2),w=innerWidth,h=innerHeight;
+ if(canvas.width!==Math.floor(w*dpr)||canvas.height!==Math.floor(h*dpr)){canvas.width=Math.floor(w*dpr);canvas.height=Math.floor(h*dpr);}
+ gl.viewport(0,0,canvas.width,canvas.height);gl.enable(gl.DEPTH_TEST);gl.clearColor(.43,.66,.76,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ const eye=[Math.sin(yaw)*14/zoom+panX,12/zoom+panY,Math.cos(yaw)*14/zoom];
+ const view=lookAt(eye,[panX,0,panY],[0,1,0]),proj=perspective(Math.PI/4,w/h,.1,100),m=mul(proj,view);
+ gl.bindBuffer(gl.ARRAY_BUFFER,worldBuffer);
+ gl.enableVertexAttribArray(locP);gl.vertexAttribPointer(locP,3,gl.FLOAT,false,24,0);gl.enableVertexAttribArray(locC);gl.vertexAttribPointer(locC,3,gl.FLOAT,false,24,12);gl.uniformMatrix4fv(locM,false,new Float32Array(m));gl.drawArrays(gl.TRIANGLES,0,verts.length/6);
+ requestAnimationFrame(draw);
+}
+makeWorld();uploadWorld();draw();
+function toast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1700)}
+const panel=document.getElementById('buildingPanel');
+function select(id){state.selected=id;panel.classList.add('show');document.getElementById('buildingName').textContent=names[id];document.getElementById('buildingDesc').textContent=desc[id];let lv=state.buildings[id];document.getElementById('levelText').textContent='레벨 '+lv;let cost=costFor(id);document.getElementById('costText').textContent=`필요 자원: 목재 ${cost.wood} · 석재 ${cost.stone} · 금화 ${cost.gold}`;document.getElementById('upgrade').textContent='업그레이드';}
+function costFor(id){let l=state.buildings[id];return {wood:40*l,stone:25*l,gold:30*l}}
+function upgrade(){let id=state.selected;if(!id)return;let c=costFor(id);if(state.res.wood<c.wood||state.res.stone<c.stone||state.res.gold<c.gold){toast('자원이 부족해요. 자원 수집을 이용해 보세요.');return;}state.res.wood-=c.wood;state.res.stone-=c.stone;state.res.gold-=c.gold;state.buildings[id]++;makeWorld();uploadWorld();updateUI();select(id);save(true);toast(names[id]+' 레벨 업!');}
+document.getElementById('upgrade').onclick=upgrade;document.getElementById('closePanel').onclick=()=>panel.classList.remove('show');
+document.getElementById('collect').onclick=()=>{state.res.food+=35;state.res.wood+=28;state.res.stone+=18;state.res.gold+=20;updateUI();save(true);toast('왕국 자원을 수집했어요!');};
+document.getElementById('save').onclick=()=>save();
+document.getElementById('quests').onclick=()=>toast('왕국 임무: 건물 하나를 레벨 2로 업그레이드해 보세요.');
+document.getElementById('reset').onclick=()=>{if(confirm('왕국 진행 상황을 처음부터 다시 시작할까요?')){localStorage.removeItem('kingdomPrototype');location.reload();}};
+let pointers=new Map(),start=null,moved=false,lastPinch=0;
+function screenToWorld(sx,sy){
+ // approximate tap picking via projected building anchors
+ const w=innerWidth,h=innerHeight,eye=[Math.sin(yaw)*14/zoom+panX,12/zoom+panY,Math.cos(yaw)*14/zoom];
+ const fwd=norm(sub([panX,0,panY],eye)),right=norm(cross(fwd,[0,1,0])),up=cross(right,fwd);
+ let nx=(sx/w*2-1)*(w/h)*Math.tan(Math.PI/8),ny=(1-sy/h*2)*Math.tan(Math.PI/8);
+ let dir=norm([fwd[0]+right[0]*nx+up[0]*ny,fwd[1]+right[1]*nx+up[1]*ny,fwd[2]+right[2]*nx+up[2]*ny]);
+ let t=-eye[1]/dir[1];return [eye[0]+dir[0]*t,eye[2]+dir[2]*t];
+}
+function pick(x,y){let p=screenToWorld(x,y),best=null,bd=1.5;for(let id in positions){let q=positions[id],d=Math.hypot(p[0]-q[0],p[1]-q[1]);if(d<bd){bd=d;best=id;}}if(best)select(best);}
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pointers.size===1){start={x:e.clientX,y:e.clientY,yaw,pitch,panX,panY};moved=false;}});
+canvas.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pointers.size===1&&start){let dx=e.clientX-start.x,dy=e.clientY-start.y;if(Math.abs(dx)+Math.abs(dy)>5)moved=true;if(moved){yaw=start.yaw-dx*.008;panY=start.panY+dy*.018/zoom;}}else if(pointers.size===2){let a=[...pointers.values()],dist=Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);if(lastPinch)zoom=Math.max(.65,Math.min(1.65,zoom*dist/lastPinch));lastPinch=dist;}});
+canvas.addEventListener('pointerup',e=>{if(pointers.has(e.pointerId)){if(pointers.size===1&&!moved&&start)pick(e.clientX,e.clientY);pointers.delete(e.pointerId);}if(pointers.size<2)lastPinch=0;start=null;});
+canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);start=null;lastPinch=0;});
+window.addEventListener('resize',()=>{});
+setInterval(()=>{state.res.food+=Math.max(1,state.buildings.farm);state.res.wood+=Math.max(1,state.buildings.lumber);state.res.stone+=Math.max(1,state.buildings.quarry);state.res.gold+=1;updateUI();save(true);},10000);
+})();
+</script>
+</body>
+</html>
